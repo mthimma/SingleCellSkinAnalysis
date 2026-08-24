@@ -1,7 +1,8 @@
 # Find genes shared in all four studies of Skin analysis
 
-pacman::p_load(tidyverse, janitor, scDblFinder, patchwork,
+pacman::p_load(tidyverse, janitor, scDblFinder, patchwork,readxl, purrr,
                Seurat, UCell, scDblFinder, UpSetR, GEOquery)
+
 setwd("/Users/manjulat/Projects/Araichi/SkinDataAnalysis")
 rm(list=ls())
 
@@ -12,6 +13,7 @@ seu_list <- list(
   Alkon_2022    = readRDS('./data/GSE180885_seuratobj.rds'),
   Bangert_2021  = readRDS('./data/GSE158432_seuratobj.rds')
 )
+
 
 sapply(seu_list, ncol)  # number of cells in each study
 # Rojahn_2020      He_2020 Rindler_2021   Alkon_2022 Bangert_2021 
@@ -44,21 +46,76 @@ keep <- which(tb >= 4)  |> names() #  9949 + (1490 +209+55+33+11 = 1798) = 11747
 
 seu_list_filt <- lapply(seu_list, function(obj) subset(obj, features = keep))
 
-library(GEOquery)
+rm(expressed, seu_list, kepp, tb)
+#for thesis writing compare gene content, experimental conditions
+#Merge al five seuratl datasets
+# add in sample-level sheeinto metadata
 
-studies <- c("GSE147424", "GSE180885", "GSE162054", "GSE153760", "GSE158432")
+#rename studies 
+seu_list_filt[[1]]$study <- "Rojahn_2020"
+seu_list_filt[[2]]$study <- "He_2020"
+seu_list_filt[[3]]$study <- "Rindler_2021"
+seu_list_filt[[4]]$study <- "Alkon_2022"
+seu_list_filt[[5]]$study <- "Bangert_2021"
 
-meta_list <- lapply(studies,
-  function(x){
-    getGEO(x, getGPL = FALSE)[[1]] |> 
-      pData() |> 
-      select(title, geo_accession, ends_with(":ch1")) |>
-      rename_with(~ str_replace(., ":ch1", ""))
-  }
-)
+#Prepre meta data
+md <- readxl::read_excel(
+  "./sample_metadata.xlsx",
+  sheet = "sample level"
+) %>%
+  janitor::clean_names() %>%
+  dplyr::mutate(
+    dplyr::across(where(is.character), trimws),
+    gsm_id = geo_accession,
+    sample_id = sub("^[^_]+_(S[0-9]+)_.*$", "\\1", study_patient)
+  )  %>%
+  dplyr::select(
+    gsm_id, study, gse, study_patient, sample_id,
+    age, sex, patient_status, sample_type,
+    treatment, tissue_collection, chemistry, easi_score
+  )
 
-names(meta_list) <- studies
 
-bind_rows(meta_list, .id = "study") |> 
-  openxlsx::write.xlsx("sample_metadata_tmp.xlsx")
+
+##----------------------------------------------------------
+## Add metadata to each Seurat object
+##----------------------------------------------------------
+seurat_list_new <- map(seu_list_filt, \(obj){
+  
+  gsm <- unique(obj$gsm_id)
+  
+  stopifnot(length(gsm) == 1)
+  
+  m <- filter(md, gsm_id == gsm)
+  
+  if (nrow(m) != 1)
+    stop("Metadata not found for ", gsm)
+  
+  ## Keep existing gsm_id but avoid duplicate columns
+  add <- m %>%
+    select(-any_of(setdiff(intersect(names(m), colnames(obj[[]])), "gsm_id"))) %>%
+    slice(rep(1, ncol(obj)))
+  
+  rownames(add) <- colnames(obj)
+  
+  obj[[]] <- bind_cols(obj[[]], add)
+  
+  obj
+})
+
+
+# Merge all filtered, added metadata objects
+
+merged <- reduce(seurat_list, merge)
+#xxxxxxx
+
+# Subset to healthy and non-lesional
+# standard preprocessing ( logNorm, hvg, scaledata, runpca; elboxplot; runumap)
+# 
+# color code by dataset, disease, collection, sex, celltype module score
+# 
+# Run harmony
+#  repeat standard processing, color code on umap
+#
+# Run fastmnn
 
