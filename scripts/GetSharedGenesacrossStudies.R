@@ -1,31 +1,23 @@
 # Find genes shared in all four studies of Skin analysis
 
-pacman::p_load(tidyverse, janitor, scDblFinder, patchwork,readxl, purrr,
-               Seurat, UCell, scDblFinder, UpSetR, GEOquery)
+pacman::p_load(tidyverse, janitor, patchwork, readxl, Seurat, UCell, UpSetR)
 
 setwd("/Users/manjulat/Projects/Araichi/SkinDataAnalysis")
 rm(list=ls())
 
 seu_list <- list(
-  Rojahn_2020   = readRDS('./data/GSE153760_seuratobj.rds'),
-  He_2020       = readRDS('./data/GSE147424_seuratobj.rds'),
-  Rindler_2021  = readRDS('./data/GSE162054_seuratobj.rds'),
-  Alkon_2022    = readRDS('./data/GSE180885_seuratobj.rds'),
-  Bangert_2021  = readRDS('./data/GSE158432_seuratobj.rds')
+  He_2020       = readRDS('./data/He_2020_seuratobj.rds'),
+  Rojahn_2020   = readRDS('./data/Rojahn_2020_seuratobj.rds'),
+  Rindler_2021  = readRDS('./data/Rindler_2021_seuratobj.rds'),
+  Bangert_2021  = readRDS('./data/Bangert_2021_seuratobj.rds'),
+  Alkon_2022    = readRDS('./data/Alkon_2022_seuratobj.rds')
 )
 
+sapply(seu_list, dim)  # number of cells in each study
+#          He_2020 Rojahn_2020 Rindler_2021 Bangert_2021 Alkon_2022
+# #genes   18433       24221        18403        22176      22108
+# #cells   39600       57607         2637        19379      25034
 
-sapply(seu_list, ncol)  # number of cells in each study
-# Rojahn_2020      He_2020 Rindler_2021   Alkon_2022 Bangert_2021 
-# 57607        39600         2637        25034        19379 
-
-sapply(seu_list, nrow)  # number of genes in each study
-# Rojahn_2020      He_2020 Rindler_2021   Alkon_2022 Bangert_2021 
-# 24221        18433        18403        22108        22176 
-
-seu_list$Rojahn_2020@meta.data |> 
-  dplyr::count(orig.ident) |> 
-  arrange(orig.ident) 
 # Overlap of genes expressed in at least 1% of the cells -------------------
 lapply(seu_list, rownames) |> unlist() |> unique() |> length()  # 26,933
 
@@ -44,27 +36,71 @@ tb <- expressed |> unlist() |> table()
 
 keep <- which(tb >= 4)  |> names() #  9949 + (1490 +209+55+33+11 = 1798) = 11747
 
-seu_list_filt <- lapply(seu_list, function(obj) subset(obj, features = keep))
+seu_list_filt <- lapply(seu_list, function(obj) obj[keep,])
 
-rm(expressed, seu_list, kepp, tb)
+rm(expressed, seu_list, keep, tb)
+sapply(seu_list_filt, dim)
+#xxxxx
+combined <- merge(
+  x = seu_list[[1]],
+  y = seu_list[-1],
+  add.cell.ids = names(seu_list)
+)
+table(combined$study)
+# Alkon_2022 Bangert_2021      He_2020 Rindler_2021  Rojahn_2020 
+# 25034        19379        39600         2637        57607
+length(unique(combined$orig.ident)) #53
+table(combined$orig.ident)
+Layers(combined[["RNA"]])
+
+VlnPlot(combined,
+        features = c("nFeature_RNA", "nCount_RNA", "percent.mt"),
+        pt.size  = 0, ncol     = 1) &
+  labs(x = NULL)
+
+norm <- combined %>%
+  NormalizeData(verbose = FALSE) %>%
+  FindVariableFeatures(verbose = FALSE) %>%
+  ScaleData(verbose = FALSE) %>%
+  RunPCA(verbose = FALSE) |> 
+  FindNeighbors(verbose = FALSE)
+
+norm@assays$RNA@layers$scale.data <- NULL
+## Determine the dimensionality of the data
+ElbowPlot(norm, ndims = 50, reduction = "pca")
+
+nPCs <- 30
+
+norm <- RunUMAP(norm,
+                dims           = 1:nPCs,
+                reduction      = "pca",   #  input embedding name
+                reduction.name = "umap")  # output embedding name
+
+rm(combined, seu_list, nPCs); gc()
+
+png("./results/Merged_umapcluster_bypatientstatus.png", width=480*2, height = 480*2 )
+DimPlot(norm, group.by = c("patient_status"), reduction = "umap", label = TRUE)
+dev.off()
+
+
+
+#xxxx
+x <- merge(seu_list_filt[[1]], seu_list_filt[[2]])
+
+seu <- Reduce(merge, seu_list_filt)
+
 #for thesis writing compare gene content, experimental conditions
 #Merge al five seuratl datasets
 # add in sample-level sheeinto metadata
-
-#rename studies 
-seu_list_filt[[1]]$study <- "Rojahn_2020"
-seu_list_filt[[2]]$study <- "He_2020"
-seu_list_filt[[3]]$study <- "Rindler_2021"
-seu_list_filt[[4]]$study <- "Alkon_2022"
-seu_list_filt[[5]]$study <- "Bangert_2021"
 
 #Prepre meta data
 md <- readxl::read_excel(
   "./sample_metadata.xlsx",
   sheet = "sample level"
-) %>%
-  janitor::clean_names() %>%
-  dplyr::mutate(
+) 
+%>%
+  clean_names() %>%
+ mutate(
     dplyr::across(where(is.character), trimws),
     gsm_id = geo_accession,
     sample_id = sub("^[^_]+_(S[0-9]+)_.*$", "\\1", study_patient)
@@ -75,7 +111,13 @@ md <- readxl::read_excel(
     treatment, tissue_collection, chemistry, easi_score
   )
 
+#Add metadata per study
+md_rojahn <- md %>%
+  filter(study == "Rojahn_2020") %>%
+  mutate(orig.ident = sub("^Rojahn_", "", study_patient))
 
+seu_list_filt[["Rojahn_2020"]]@meta.data <- seu_list_filt[["Rojahn_2020"]]@meta.data %>%
+  left_join(md_rojahn, by = "orig.ident")
 
 ##----------------------------------------------------------
 ## Add metadata to each Seurat object

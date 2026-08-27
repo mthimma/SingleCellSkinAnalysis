@@ -1,7 +1,6 @@
 # Setup -------------------------------------------------------------------
 
-pacman::p_load(tidyverse, janitor, scDblFinder, patchwork,
-               Seurat, UCell, scDblFinder)
+pacman::p_load(tidyverse, janitor,  patchwork, Seurat, UCell)
 setwd("/Users/manjulat/Projects/Araichi/SkinDataAnalysis")
 rm(list=ls())
 
@@ -21,10 +20,21 @@ for(fn in fns){
   
 }
 rm(fn, fns)
-
+# dirs <- list.files("data/GSE158432/", full.names = TRUE)
+# names(dirs) <- basename(dirs)
 # Read in -----------------------------------------------------------------
-dirs <- list.files("data/GSE158432/", full.names = TRUE)
-names(dirs) <- basename(dirs)
+dirs <- c(
+  GSM4800170 = "data/GSE158432//AD10",
+  GSM4800171 = "data/GSE158432//AD11",
+  GSM4800172 = "data/GSE158432//AD12",
+  GSM4800173 = "data/GSE158432//AD13",
+  GSM4800174 = "data/GSE158432//AD14",
+  GSM4800175 = "data/GSE158432//AD15",
+  GSM4800176 = "data/GSE158432//AD16",
+  GSM4800177 = "data/GSE158432//AD17",
+  GSM4800178 = "data/GSE158432//AD18",
+  GSM4800179 = "data/GSE158432//AD19"
+)
 
 counts <- Read10X(dirs, strip.suffix = TRUE)
 dim(counts)  # 33538 26635
@@ -34,15 +44,27 @@ raw <- CreateSeuratObject(counts       = counts,
                           min.features = 200)
 
 raw         ## 22176 features across 19379 samples within 1 assay 
-rm(counts)
+rm(counts, dirs)
 
-## Add in extra meta study ----
-raw$study <- "AD_TmtwithIL-4Rαblockerdupilumab"
-raw$condition <- ifelse( grepl("^AD", raw$orig.ident), "AD", "Healthy" )
+## Add in meta data ----
+md <- readxl::read_excel("./sample_metadata.xlsx",sheet = "sample level") |>
+  clean_names() |> 
+  dplyr::rename(orig.ident = geo_accession) |> 
+  select(-order, -notes)
+
+setdiff( raw$orig.ident, md$orig.ident )
+
+raw@meta.data <- raw@meta.data |> 
+  rownames_to_column("barcode") |> 
+  left_join(md) |> 
+  column_to_rownames("barcode")
 
 table(raw$orig.ident)
-# AD10 AD11 AD12 AD13 AD14 AD15 AD16 AD17 AD18 AD19 
-# 1054 1499 1570 4562 2976  489 1866 2478 1942  943 
+table(raw$study_patient)
+# Bangert_AD10 Bangert_AD11 Bangert_AD12 Bangert_AD13 Bangert_AD14 Bangert_AD15 Bangert_AD16 Bangert_AD17 
+# 1054         1499         1570         4562         2976          489         1866         2478 
+# Bangert_AD18 Bangert_AD19 
+# 1942          943 
 
 ## Add in mitochondrial read ----
 grep("^MT-", rownames(raw), value = TRUE)  # mitochondrial genes
@@ -50,6 +72,10 @@ grep("^MT-", rownames(raw), value = TRUE)  # mitochondrial genes
 raw <- PercentageFeatureSet(raw,
                             pattern  = "^Mt-|^mt-|^MT-",
                             col.name = "percent.mt")
+#save raw study data
+saveRDS(raw, file = "data/Bangert_2021_seuratobj.rds", compress = T) 
+
+
 png("./results/GSE158432_ViolinPlotofFeatures.png", width=480*2, height = 480*2 )
 VlnPlot(raw,
         features = c("nFeature_RNA", "nCount_RNA", "percent.mt"),

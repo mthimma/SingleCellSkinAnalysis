@@ -1,6 +1,6 @@
 # Setup -------------------------------------------------------------------
-pacman::p_load(tidyverse, janitor, scDblFinder, patchwork,
-               Seurat, UCell, scDblFinder)
+pacman::p_load(tidyverse, janitor, patchwork,
+               Seurat, UCell)
 setwd("/Users/manjulat/Projects/Araichi/SkinDataAnalysis")
 rm(list=ls())
 
@@ -35,35 +35,52 @@ seurat_list <- map(fns, function(f) {
   
   obj <- CreateSeuratObject(
     counts = read_count_matrix(f),
-    project = "GSE147424",
+    project = gsm_id,
     assay = "RNA",
     min.cells = 3,
     min.features = 200
   )
+  obj$orig.ident <- gsm_id
   
-  # Add metadata
-  obj$sample    <- map_df[gsm_id, "sample"]
-  obj$condition <- map_df[gsm_id, "condition"]
-  obj$gsm_id    <- gsm_id
-
   return(obj)
 })
 
 sapply(seurat_list, dim)
-combined_seurat <- Reduce(function(x, y) merge(x, y), seurat_list)
-combined_seurat <- JoinLayers(combined_seurat)
+raw <- Reduce(function(x, y) merge(x, y), seurat_list)
+raw <- JoinLayers(raw)
 rm(seurat_list, fns, read_count_matrix, map_df, mapping_file); gc()
 
-combined_seurat # 18,433 genes x 39600 cells
+raw # 18,433 genes x 39600 cells
+raw$orig.ident |> unique()
 
-combined_seurat@meta.data |>
-  dplyr::count(sample, condition) |> 
-  arrange(condition, desc(n))
+## Add in meta data ----
+md <- readxl::read_excel("./sample_metadata.xlsx",sheet = "sample level") |>
+  clean_names() |> 
+  mutate(across(where(is.character), str_squish)) |>
+  dplyr::rename(orig.ident = geo_accession) |> 
+  select(-order, -notes)
 
+setdiff( raw$orig.ident, md$orig.ident )
+
+raw@meta.data <- raw@meta.data |> 
+  rownames_to_column("barcode") |> 
+  left_join(md) |> 
+  column_to_rownames("barcode")
+
+table(raw$orig.ident)
+# GSM4430459 GSM4430460 GSM4430461 GSM4430462 GSM4430463 GSM4430464 GSM4430465 GSM4430466 GSM4430467 
+# 3904       1836       2084       4745       2328       3320       1546       4431       6355 
+# GSM4430468 GSM4430469 GSM4430470 GSM4430471 GSM4430472 GSM4430473 GSM4430474 GSM4430475 
+# 1032       2680       2409        258        815        473        107       1277 
+
+table(raw$study_patient)
 
 ## Add in mitochondrial read ----
-grep("^MT-", rownames(combined_seurat), value = TRUE)  # mitochondrial genes
+grep("^MT-", rownames(raw), value = TRUE)  # mitochondrial genes
 # No mitochondrial genes found
+#save raw study data
+saveRDS(raw, file = "data/He_2020_seuratobj.rds", compress = T) 
+
 png("./results/GSE147424_nFeatnCount_Vlnplot.png", width=480*2, height = 480*2 )
 VlnPlot(combined_seurat,
         features = c("nFeature_RNA", "nCount_RNA"),

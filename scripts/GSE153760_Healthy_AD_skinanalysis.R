@@ -1,7 +1,6 @@
 # Setup -------------------------------------------------------------------
-
-pacman::p_load(tidyverse, janitor, scDblFinder, patchwork,
-               Seurat, UCell, scDblFinder)
+pacman::p_load(tidyverse, janitor, patchwork,
+               Seurat, UCell)
 setwd("/Users/manjulat/Projects/Araichi/SkinDataAnalysis")
 rm(list=ls())
 
@@ -9,7 +8,7 @@ rm(list=ls())
 
 # Data download from https://www.ncbi.nlm.nih.gov/geo/download/?acc=GSE153760&format=file
 
-fns <- list.files("data/GSE153760//rawdata/", full.names = TRUE, pattern = ".gz")
+fns <- list.files("./data/GSE153760//rawdata/", full.names = TRUE, pattern = ".gz")
 
 for(fn in fns){
   
@@ -23,8 +22,24 @@ for(fn in fns){
 rm(fn, fns)
 
 # Read in -----------------------------------------------------------------
-dirs <- list.files("data/GSE153760/rawdata/", full.names = TRUE)
-names(dirs) <- basename(dirs)
+dirs <- c(
+  GSM4653855= "data/GSE153760/rawdata/AD1", 
+  GSM4653856= "data/GSE153760/rawdata/AD2", 
+  GSM4653857= "data/GSE153760/rawdata/AD3", 
+  GSM4653858= "data/GSE153760/rawdata/AD4", 
+  GSM4653859= "data/GSE153760/rawdata/AD5", 
+  GSM4653860= "data/GSE153760/rawdata/AD6", 
+  GSM4653861= "data/GSE153760/rawdata/AD7", 
+  GSM4653862= "data/GSE153760/rawdata/AD8", 
+  GSM4653863= "data/GSE153760/rawdata/HC1", 
+  GSM4653864= "data/GSE153760/rawdata/HC2", 
+  GSM4653865= "data/GSE153760/rawdata/HC3", 
+  GSM4653866= "data/GSE153760/rawdata/HC4", 
+  GSM4653867= "data/GSE153760/rawdata/HC5", 
+  GSM4653868= "data/GSE153760/rawdata/HC6", 
+  GSM4653869= "data/GSE153760/rawdata/HC7"
+)
+dirs
 
 counts <- Read10X(dirs, strip.suffix = TRUE)
 dim(counts)  # 33538 60584
@@ -34,17 +49,26 @@ raw <- CreateSeuratObject(counts       = counts,
                           min.features = 200)
 
 raw         ## 24221 features across 57607 samples within 1 assay 
-rm(counts)
 
-## Add in extra meta study ----
-raw$study <- "ADVsControl_Rojahn_2020"
-raw$condition <- ifelse( grepl("^AD", raw$orig.ident), "AD", "Healthy" )
+rm(counts, dirs)
 
-table(raw$orig.ident)
 
+## Add in meta data ----
+md <- readxl::read_excel("./sample_metadata.xlsx",sheet = "sample level") |>
+  clean_names() |> 
+  dplyr::rename(orig.ident = geo_accession) |> 
+  select(-order, -notes)
+
+setdiff( raw$orig.ident, md$orig.ident )
+
+raw@meta.data <- raw@meta.data |> 
+  rownames_to_column("barcode") |> 
+  left_join(md) |> 
+  column_to_rownames("barcode")
+
+table(raw$study_patient)
 # AD1  AD2  AD3  AD4  AD5  AD6  AD7  AD8  HC1  HC2  HC3  HC4  HC5  HC6  HC7 
 # 4846 3803 1819 3222 5628 5104 6246 5555   87  672 2662 2103  668 5455 9737
-
 
 ## Add in mitochondrial read ----
 grep("^MT-", rownames(raw), value = TRUE)  # mitochondrial genes
@@ -52,6 +76,10 @@ grep("^MT-", rownames(raw), value = TRUE)  # mitochondrial genes
 raw <- PercentageFeatureSet(raw,
                             pattern  = "^Mt-|^mt-|^MT-",
                             col.name = "percent.mt")
+#save raw study data
+saveRDS(raw, file = "data/Rojahn_2020_seuratobj.rds", compress = T) 
+
+#######
 png("./results/GSE153760_ViolinPlotofFeatures.png", width=480*2, height = 480*2 )
 VlnPlot(raw,
         features = c("nFeature_RNA", "nCount_RNA", "percent.mt"),

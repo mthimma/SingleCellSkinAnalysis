@@ -23,8 +23,18 @@ for(fn in fns){
 rm(fn, fns)
 
 # Read in -----------------------------------------------------------------
-dirs <- list.files("data/GSE180885/", full.names = TRUE)
-names(dirs) <- basename(dirs)
+# dirs <- list.files("data/GSE180885/", full.names = TRUE)
+# names(dirs) <- basename(dirs)
+
+dirs = c(
+  GSM5474336 = "data/GSE180885/AD2",
+  GSM5474337 = "data/GSE180885/AD3",
+  GSM5474338 = "data/GSE180885/AD4",
+  GSM5474339 = "data/GSE180885/AD5",
+  GSM5474333 = "data/GSE180885/NHS1",
+  GSM5474334 = "data/GSE180885/NHS2",
+  GSM5474335 = "data/GSE180885/NHS3"
+)
 
 counts <- Read10X(dirs, strip.suffix = TRUE)
 dim(counts)  # 33538 26278
@@ -34,13 +44,24 @@ raw <- CreateSeuratObject(counts       = counts,
                           min.features = 200)
 
 raw         # 19195 features across 25034 samples within 1 assay 
-rm(counts)
+rm(counts, dirs)
 
-## Add in extra meta study ----
-raw$study <- "Alkon_JACI2022"
-raw$condition <- ifelse( grepl("^AD", raw$orig.ident), "AD", "Healthy" )
+## Add in meta data ----
+md <- readxl::read_excel("./sample_metadata.xlsx",sheet = "sample level") |>
+  clean_names() |> 
+  dplyr::rename(orig.ident = geo_accession) |> 
+  select(-order, -notes)
 
-table(raw$orig.ident)
+setdiff( raw$orig.ident, md$orig.ident )
+
+raw@meta.data <- raw@meta.data |> 
+  rownames_to_column("barcode") |> 
+  left_join(md) |> 
+  column_to_rownames("barcode")
+
+table(raw$study_patient)
+# Alkon_AD2  Alkon_AD3  Alkon_AD4  Alkon_AD5 Alkon_NHS1 Alkon_NHS2 Alkon_NHS3 
+# 3802       4084       3719       2254       3663       2859       4653 
 
 ## Add in mitochondrial read ----
 grep("^MT-", rownames(raw), value = TRUE)  # mitochondrial genes
@@ -48,6 +69,9 @@ grep("^MT-", rownames(raw), value = TRUE)  # mitochondrial genes
 raw <- PercentageFeatureSet(raw,
                             pattern  = "^Mt-|^mt-|^MT-",
                             col.name = "percent.mt")
+#save raw study data
+saveRDS(raw, file = "data/Alkon_2022_seuratobj.rds", compress = T) 
+
 
 png("./results/GSE180885_ViolinPlotofFeatures.png", width=480*2, height = 480*2 )
 VlnPlot(raw,

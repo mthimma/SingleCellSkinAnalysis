@@ -1,7 +1,6 @@
 # Setup -------------------------------------------------------------------
 
-pacman::p_load(tidyverse, janitor, scDblFinder, patchwork,
-               Seurat, UCell, scDblFinder)
+pacman::p_load(tidyverse, janitor, patchwork, Seurat, UCell)
 setwd("/Users/manjulat/Projects/Araichi/SkinDataAnalysis")
 rm(list=ls())
 
@@ -23,8 +22,14 @@ for(fn in fns){
 rm(fn, fns)
 
 # Read in -----------------------------------------------------------------
-dirs <- list.files("data/GSE162054/rawdata/", full.names = TRUE)
-names(dirs) <- basename(dirs)
+#dirs <- list.files("data/GSE162054/rawdata/", full.names = TRUE)
+#names(dirs) <- basename(dirs)
+dirs = c(
+  GSM4932358 = "data/GSE162054/rawdata/AD20",
+  GSM4932359 = "data/GSE162054/rawdata/AD21",
+  GSM4932360 = "data/GSE162054/rawdata/AD24",
+  GSM4932361 = "data/GSE162054/rawdata/AD25"
+)
 
 counts <- Read10X(dirs, strip.suffix = TRUE)
 dim(counts)  # 33538  3598
@@ -34,13 +39,27 @@ raw <- CreateSeuratObject(counts       = counts,
                           min.features = 200)
 
 raw         ## 18403 features across 2637 samples within 1 assay 
-rm(counts)
+rm(counts, dirs)
 
-## Add in extra meta study ----
-raw$study <- "Spontaneously Healed AD"
-raw$condition <- ifelse( grepl("^AD", raw$orig.ident), "AD", "Healthy" )
+## Add in meta data ----
+md <- readxl::read_excel("./sample_metadata.xlsx",sheet = "sample level") |>
+  clean_names() |> 
+  dplyr::rename(orig.ident = geo_accession) |> 
+  select(-order, -notes)
+
+setdiff( raw$orig.ident, md$orig.ident )
+
+raw@meta.data <- raw@meta.data |> 
+  rownames_to_column("barcode") |> 
+  left_join(md) |> 
+  column_to_rownames("barcode") 
 
 table(raw$orig.ident)
+
+table(raw$study_patient)
+
+# Rindler_AD20 Rindler_AD21 Rindler_AD24 Rindler_AD25 
+# 900          594          601          542 
 
 ## Add in mitochondrial read ----
 grep("^MT-", rownames(raw), value = TRUE)  # mitochondrial genes
@@ -48,6 +67,9 @@ grep("^MT-", rownames(raw), value = TRUE)  # mitochondrial genes
 raw <- PercentageFeatureSet(raw,
                             pattern  = "^Mt-|^mt-|^MT-",
                             col.name = "percent.mt")
+#save raw study data
+saveRDS(raw, file = "data/Rindler_2021_seuratobj.rds", compress = T)
+
 png("./results/GSE162054_ViolinPlotofFeatures.png", width=480*2, height = 480*2 )
 VlnPlot(raw,
         features = c("nFeature_RNA", "nCount_RNA", "percent.mt"),
