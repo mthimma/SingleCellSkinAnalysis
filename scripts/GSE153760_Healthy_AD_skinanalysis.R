@@ -3,6 +3,7 @@ pacman::p_load(tidyverse, janitor, patchwork,
                Seurat, UCell)
 setwd("/Users/manjulat/Projects/Araichi/SkinDataAnalysis")
 rm(list=ls())
+#Rojhan 2020 dataset
 
 # Download data, rename and organize into folders -------------------------
 
