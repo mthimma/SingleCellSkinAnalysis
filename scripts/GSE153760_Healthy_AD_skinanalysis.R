@@ -78,10 +78,10 @@ raw <- PercentageFeatureSet(raw,
                             pattern  = "^Mt-|^mt-|^MT-",
                             col.name = "percent.mt")
 #save raw study data
-saveRDS(raw, file = "data/Rojahn_2020_seuratobj.rds", compress = T) 
+saveRDS(raw, file = "data/Rojahn_2020_seuratobj.rds", compress = T)
 
 #######
-png("./results/GSE153760_ViolinPlotofFeatures.png", width=480*2, height = 480*2 )
+png("./results/Rojahn_2020/GSE153760_ViolinPlotofFeatures.png", width=480*2, height = 480*2 )
 VlnPlot(raw,
         features = c("nFeature_RNA", "nCount_RNA", "percent.mt"),
         pt.size  = 0, ncol     = 1) &
@@ -109,8 +109,11 @@ norm <- RunUMAP(norm,
 
 rm(raw, nPCs); gc()
 
+DimPlot(norm, group.by = c("orig.ident", "patient_status", "sample_type"),
+        reduction = "umap", label = TRUE)
+
 # Color the UMAP by sample and status
-png("./results/GSE153760_umapcluster_bysamplecondn.png", width=480*2, height = 480*2 )
+png("./results/Rojahn_2020/GSE153760_umapcluster_bysamplecondn.png", width=480*2, height = 480*2 )
 DimPlot(norm, group.by = c("orig.ident", "condition", "seurat_clusters"),
         reduction = "umap", label = TRUE)
 dev.off()
@@ -121,7 +124,7 @@ FeaturePlot(norm, c("nFeature_RNA", "percent.mt"), reduction = "umap") &
   NoGrid()
 
 norm <- FindClusters(norm, resolution = 0.1) #c(0.05, 0.1, 0.2, 0.3))
-png("./results/GSE153760_umapcluster.png", width=480*2, height = 480*2 )
+png("./results/Rojahn_2020/GSE153760_umapcluster.png", width=480*2, height = 480*2 )
 DimPlot(norm, group.by = c("RNA_snn_res.0.1", "condition"), label = TRUE)
 dev.off()
 
@@ -226,7 +229,7 @@ norm <- AddModuleScore_UCell(norm, markers)
 cts <- grep("_UCell", colnames(norm@meta.data), v = TRUE)
 cts
 
-png("./results/GSE153760_FeaturePlotOfMarker.png", width=480*2, height = 480*2 )
+png("./results/Rojahn_2020/GSE153760_FeaturePlotOfMarker.png", width=480*2, height = 480*2 )
 FeaturePlot(norm, features = cts)
 dev.off()
 
@@ -276,8 +279,8 @@ norm@meta.data |>
 #   
 #xxxxxxx
 # Write to file
-write.table( mat, file = "results/GSE153760_NumofCellsByCelltypeSampleCondition.tsv", sep = "\t",
+write.table( mat, file = "results/Rojahn_2020/GSE153760_NumofCellsByCelltypeSampleCondition.tsv", sep = "\t",
              quote = FALSE, row.names = TRUE, col.names = TRUE)
 
-saveRDS(norm, file = "data/GSE153760_seuratobj.rds", compress = T)
+saveRDS(norm, file = "data/Rojahn_2020_seuratobj.rds", compress = T)
 
