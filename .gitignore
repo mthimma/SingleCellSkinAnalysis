@@ -1,5 +1,7 @@
-.Rproj.user
-.Rhistory
-.RData
-.Ruserdata
+*.rda
 *.rds
+*.RData
+.RDataTmp
+.Rhistory
+.Rproj.user/
+.Ruserdata

@@ -3,7 +3,7 @@ pacman::p_load(tidyverse, janitor, patchwork,
                Seurat, UCell)
 setwd("/Users/manjulat/Projects/Araichi/SkinDataAnalysis")
 rm(list=ls())
-#Rojhan 2020 dataset
+
 
 # Download data, rename and organize into folders -------------------------
 
@@ -78,24 +78,28 @@ raw <- PercentageFeatureSet(raw,
                             pattern  = "^Mt-|^mt-|^MT-",
                             col.name = "percent.mt")
 #save raw study data
-saveRDS(raw, file = "data/Rojahn_2020_seuratobj.rds", compress = T)
+#saveRDS(raw, file = "data/Rojahn_2020_seuratobj.rds", compress = T)
+#raw <- readRDS("data/Rojahn_2020_seuratobj.rds")
 
-#######
+# Plot the QC metrics
 png("./results/Rojahn_2020/GSE153760_ViolinPlotofFeatures.png", width=480*2, height = 480*2 )
 VlnPlot(raw,
         features = c("nFeature_RNA", "nCount_RNA", "percent.mt"),
         pt.size  = 0, ncol     = 1) &
   labs(x = NULL)
 dev.off()
-# Standard pipeline -------------------------------------------------------
 
+
+# Standard pipeline -------------------------------------------------------
 norm <- raw %>%
   NormalizeData(verbose = FALSE) %>%
   FindVariableFeatures(verbose = FALSE) %>%
   ScaleData(verbose = FALSE) %>%
   RunPCA(verbose = FALSE) |> 
   FindNeighbors(verbose = FALSE)
+
 norm@assays$RNA@layers$scale.data <- NULL
+
 ## Determine the dimensionality of the data
 ElbowPlot(norm, ndims = 50, reduction = "pca")
 
@@ -106,181 +110,105 @@ norm <- RunUMAP(norm,
                 reduction      = "pca",   #  input embedding name
                 reduction.name = "umap")  # output embedding name
 
-
 rm(raw, nPCs); gc()
 
 DimPlot(norm, group.by = c("orig.ident", "patient_status", "sample_type"),
         reduction = "umap", label = TRUE)
 
+
 # Color the UMAP by sample and status
 png("./results/Rojahn_2020/GSE153760_umapcluster_bysamplecondn.png", width=480*2, height = 480*2 )
-DimPlot(norm, group.by = c("orig.ident", "condition", "seurat_clusters"),
+DimPlot(norm, group.by = c("orig.ident", "patient_status", "seurat_clusters"),
         reduction = "umap", label = TRUE)
 dev.off()
 
 # Color the UMAP by the nFeature_RNA and percent.mt
-FeaturePlot(norm, c("nFeature_RNA", "percent.mt"), reduction = "umap") &
+FeaturePlot(norm, c("nFeature_RNA", "percent.mt"), reduction = "umap", order = TRUE) &
   theme_bw() &
   NoGrid()
 
 norm <- FindClusters(norm, resolution = 0.1) #c(0.05, 0.1, 0.2, 0.3))
+
 png("./results/Rojahn_2020/GSE153760_umapcluster.png", width=480*2, height = 480*2 )
-DimPlot(norm, group.by = c("RNA_snn_res.0.1", "condition"), label = TRUE)
+DimPlot(norm, group.by = c("RNA_snn_res.0.1"), label = TRUE, shuffle = TRUE) + NoLegend()
 dev.off()
 
-norm@meta.data |> 
-  tabyl(RNA_snn_res.0.1, condition) |> 
-  knitr::kable()
 
-# |RNA_snn_res.0.1 |    AD| Healthy|
-#   |:---------------|-----:|-------:|
-#   |0               |  9835|    3058| Keratinocytes
-#   |1               | 10276|    2524| Dendritic Cells
-#   |2               |  6584|    4193| T_cells
-#   |3               |  3414|    5138| Keratinocytes
-#   |4               |   886|    2811| Fibroblasts
-#   |5               |  1480|     776| Keratinocytes
-#   |6               |   951|     916|
-#   |7               |   730|    1012|
-#   |8               |  1367|     309| Mast cells
-#   |9               |   700|     647| Fibroblasts
-
-
-#Annotate the clusters
-markers <- list(
-  
-  Keratinocytes = c(
-    "KRT14", "KRT5", "KRT1", "KRT10",
-    "KRT16", "KRT17", "FLG", "LOR"
-  ),
-  
-  Fibroblasts = c(
-    "COL1A1", "COL1A2", "DCN", "LUM", "PDGFRA"
-  ),
-  
-  Endothelial = c("PECAM1", "VWF", "EMCN", "CDH5", "KDR"),
-  
-  Lymphatic_Endothelial = c(
-    "LYVE1", "PDPN", "FLT4", "CCL21"
-  ),
-  
-  Pericytes = c(
-    "RGS5", "CSPG4", "PDGFRB", "MCAM"
-  ),
-  
-  Smooth_Muscle = c(
-    "ACTA2", "TAGLN", "MYH11"
-  ),
-  
-  Melanocytes = c(
-    "PMEL", "MLANA", "TYR", "DCT", "SOX10"
-  ),
-  
-  Schwann_Cells = c(
-    "S100B", "PLP1", "MPZ", "SOX10"
-  ),
-  
-  T_Cells = c(
-    "CD3D", "CD3E", "TRBC1", "IL7R"
-  ),
-  
-  NK_Cells = c(
-    "NKG7", "GNLY", "PRF1", "KLRD1"
-  ),
-  
-  B_Cells = c(
-    "MS4A1", "CD79A", "CD74"
-  ),
-  
-  Plasma_Cells = c(
-    "MZB1", "JCHAIN", "XBP1"
-  ),
-  
-  Monocytes = c(
-    "LST1", "FCN1", "S100A8", "S100A9"
-  ),
-  
-  Macrophages = c(
-    "CD68", "C1QA", "C1QB", "APOE"
-  ),
-  
-  Dendritic_Cells = c(
-    "FCER1A", "CD1C", "CLEC10A"
-  ),
-  
-  Langerhans_Cells = c(
-    "CD207", "CD1A", "CD74"
-  ),
-  
-  Mast_Cells = c(
-    "KIT", "TPSAB1", "CPA3", "HDC"
-  )
-)
-
+#Annotate the clusters----------------
 # markers <- readxl::read_excel("data/Lineage_Manager_summary_keep_duplicates.xlsx") |> 
 #   separate_longer_delim(Markers, delim = ", ") |> 
 #   select(major = Sheet_Name, Markers) |> 
 #   distinct()
 # 
 # markers <- split(markers$Markers, markers$major)
-
-norm <- AddModuleScore_UCell(norm, markers)
+source("./scripts/CellTypeAnnotation.R")
+norm <- GetCelltypeScore(norm)
 
 cts <- grep("_UCell", colnames(norm@meta.data), v = TRUE)
 cts
 
-png("./results/Rojahn_2020/GSE153760_FeaturePlotOfMarker.png", width=480*2, height = 480*2 )
-FeaturePlot(norm, features = cts)
+png("./results/Rojahn_2020/GSE153760_ModScore_UMAP.png", width=480*2, height = 480*2 )
+FeaturePlot(norm, features = cts, order = TRUE)
 dev.off()
 
-#Get number of cells for each cluster grouped by sample and condition
-# Assign each cell to the highest-scoring UCell cell type
-norm$celltype <- sub("_UCell$", "", cts[max.col(norm@meta.data[, cts], ties.method = "first")])
+png("./results/Rojahn_2020/GSE153760_ModScore_VlnPlot.png", width=480*2, height = 480*2 )
+VlnPlot(norm, cts, pt.size = 0)
+dev.off()
 
-tab <- norm@meta.data |> 
-  dplyr::count(celltype, seurat_clusters, orig.ident, condition) |> 
-  unite(group, seurat_clusters, orig.ident, condition, sep = "_") |> 
-  pivot_wider(
-    names_from = group,
-    values_from = n,
-    values_fill = 0
-  ) 
-
-# Convert numeric part to matrix
-mat <- as.matrix(tab[, -1])
-rownames(mat) <- tab$celltype
-# Add row and column totals
-mat <- addmargins(mat)
-
-
+# Assign cell type --------------------------------------------------------
 norm@meta.data |> 
-  tabyl(celltype, condition) |> 
+  tabyl(RNA_snn_res.0.1, patient_status) |> 
   knitr::kable()
 
-# |celltype              |    AD| Healthy|
-#   |:---------------------|-----:|-------:|
-#   |B_Cells               |  1254|     801|
-#   |Dendritic_Cells       |  4912|    1206|
-#   |Endothelial           |   414|     613|
-#   |Fibroblasts           |   866|    2780|
-#   |Keratinocytes         | 15215|    9066|
-#   |Langerhans_Cells      |  1099|     377|
-#   |Lymphatic_Endothelial |    20|     147|
-#   |Macrophages           |  1715|     618|
-#   |Mast_Cells            |  1147|     315|
-#   |Melanocytes           |   941|     915|
-#   |Monocytes             |  2495|     124|
-#   |NK_Cells              |   524|     310|
-#   |Pericytes             |    79|      61|
-#   |Plasma_Cells          |   221|     264|
-#   |Schwann_Cells         |     8|      15|
-#   |Smooth_Muscle         |   603|     648|
-#   |T_Cells               |  4710|    3124|
-#   
-#xxxxxxx
-# Write to file
-write.table( mat, file = "results/Rojahn_2020/GSE153760_NumofCellsByCelltypeSampleCondition.tsv", sep = "\t",
-             quote = FALSE, row.names = TRUE, col.names = TRUE)
+library(presto)
+res <- FindMarkers(norm, ident.1 = "7", group.by = "RNA_snn_res.0.1",
+                   only.pos = TRUE) |> 
+  filter(p_val_adj < 0.05) |> 
+  arrange(desc(avg_log2FC))
+
+head(res, 20)
+
+#   |RNA_snn_res.0.1 |    AD| Healthy|
+#   |:---------------|-----:|-------:|
+#   |0               |  9835|    3058| Keratinocytes
+#   |1               | 10276|    2524| DC/LC/Macro
+#   |2               |  6584|    4193| T/NK
+#   |3               |  3414|    5138| Keratinocytes
+#   |4               |   886|    2811| Fibroblasts
+#   |5               |  1480|     776| Keratinocytes
+#   |6               |   951|     916| Melanocytes
+#   |7               |   730|    1012| EC
+#   |8               |  1367|     309| Mast cells
+#   |9               |   700|     647| SMC
+
+
+
+norm$celltype <- dplyr::recode(
+  as.character(norm$RNA_snn_res.0.1),
+  "0" = "Keratinocytes",
+  "1" = "Myeloid",
+  "2" = "T/NK",
+  "3" = "Keratinocytes",
+  "4" = "Fibroblasts",
+  "5" = "Keratinocytes",
+  "6" = "Melanocytes",
+  "7" = "EC",
+  "8" = "Mast cells",
+  "9" = "SMC"
+)
+
+norm@meta.data |> 
+  tabyl(celltype, patient_status)
+#      celltype     AD    Healthy
+#        EC          730    1012
+#   Fibroblasts      886    2811
+#   Keratinocytes  14729    8972
+#     Mast cells    1367     309
+#   Melanocytes      951     916
+#   Myeloid        10276    2524
+#      SMC           700     647
+#    T/NK           6584    4193
+
 
 saveRDS(norm, file = "data/Rojahn_2020_seuratobj.rds", compress = T)
 

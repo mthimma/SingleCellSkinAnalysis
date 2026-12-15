@@ -1,12 +1,10 @@
-# Find genes shared in all four studies of Skin analysis
-
 pacman::p_load(tidyverse, janitor, patchwork, readxl, Seurat, UCell, UpSetR, scib)
 rm(list=ls())
 
 setwd("/Users/manjulat/Projects/Araichi/SkinDataAnalysis")
-source("/Users/manjulat/Projects/Araichi/scripts/IntegrateLayers2_mod.R")
-#source("/Users/manjulat/Projects/Araichi/scripts/evaluation_metrics_local.R")
 
+
+# Load individual datasets ------------------------------------------------
 seu_list <- list(
   He_2020       = readRDS('./data/He_2020_seuratobj.rds'),
   Rojahn_2020   = readRDS('./data/Rojahn_2020_seuratobj.rds'),
@@ -20,15 +18,18 @@ sapply(seu_list, dim)  # number of cells in each study
 # #genes   18433       24221        18403        22176      22108
 # #cells   39600       57607         2637        19379      25034
 
+
+# Merge individual datasets and filter genes ------------------------------
+
 #To get studies with overlapping genes and expressed in atleast 4/5 studies ----
 # Overlap of genes expressed in at least 1% of the cells -------------------
 lapply(seu_list, rownames) |> unlist() |> unique() |> length()  # 26,933
 
 expressed <- lapply(seu_list, 
-                    function(obj) which( rowMeans( GetAssayData(obj, layer = "data") > 0 ) > 0.01 ) |> names())
+                    function(obj) which( rowMeans( GetAssayData(obj, layer = "counts") > 0 ) > 0.01 ) |> names())
 
 sapply(expressed, length)
-# Rojahn_2020      He_2020 Rindler_2021   Alkon_2022 Bangert_2021 
+# Rojahn_2020  He_2020 Rindler_2021   Alkon_2022 Bangert_2021 
 # 12396        11572        13378        12149        13359 
 
 expressed |> unlist() |> unique() |> length() #15,055
@@ -38,36 +39,38 @@ fromList(expressed) |> upset(order.by = "freq")
 tb <- expressed |> unlist() |> table()
 
 keep <- which(tb >= 4)  |> names() #  9949 + (1490 +209+55+33+11 = 1798) = 11747
+length(keep)
 
 seu_list_filt <- lapply(seu_list, function(obj) obj[keep,])
-
 rm(expressed, seu_list, keep, tb)
-sapply(seu_list_filt, dim)
 
+sapply(seu_list_filt, dim) # He et all is missing some genes. This will be treated as 0 after merge
+#      He_2020 Rojahn_2020 Rindler_2021 Bangert_2021 Alkon_2022
+# [1,]   10944       11747        11747        11747      11746
+# [2,]   39600       57607         2637        19379      25034
 
-#xxxxx
 combined <- merge(
-  x = seu_list[[1]],
-  y = seu_list[-1],
-  add.cell.ids = names(seu_list)
+  x = seu_list_filt[[1]],
+  y = seu_list_filt[-1],
+  add.cell.ids = names(seu_list_filt)
 )
+rm(seu_list_filt)
+
+Layers(combined)
 
 table(combined$study)
 # Alkon_2022 Bangert_2021      He_2020 Rindler_2021  Rojahn_2020 
-# 25034        19379        39600         2637        57607
+#      25034        19379        39600         2637        57607
 
-length(unique(combined$orig.ident)) #53
+length(unique(combined$orig.ident)) #53 samples
 
 table(combined$orig.ident)
-Layers(combined[["RNA"]])
 
-rm(seu_list)
-gc()
 
-#TODO
-#Subset studies with patient_status=="Healthy" or "AD spontaneously healed"
+# Standard processing on the combined data --------------------------------
 
-#standard data processing of merged studies
+source("/Users/manjulat/Projects/Araichi/scripts/IntegrateLayers2_mod.R")
+# source("/Users/manjulat/Projects/Araichi/scripts/evaluation_metrics_local.R")
 
 norm <- combined %>%
   NormalizeData(verbose = FALSE) %>%
@@ -76,38 +79,52 @@ norm <- combined %>%
   RunPCA(verbose = FALSE) 
 
 norm@assays$RNA@layers$scale.data <- NULL
+norm
 
 ## Determine the dimensionality of the data
 ElbowPlot(norm, ndims = 50, reduction = "pca")
 
 nPCs <- 30
 
+norm <- RunUMAP(norm,
+                dims           = 1:nPCs,
+                reduction      = "pca",                #  input embedding name
+                reduction.name = "umap.unintegrated")  # output embedding name
 
 # Integrate with harmony --------------------------------------------------
 norm <- IntegrateLayers2(norm,
-                 "HarmonyIntegration",
-                 normalization.method="LogNormalize",
-                 orig.reduction = "pca",
-                 new.reduction  = "harmony",
-                 verbose        = FALSE,
-                 resolution     = NULL,
-                 ndims          = NULL,
-                 conda_env      = NULL)
-
-
-# UMAP with and without integration ---------------------------------------
-norm <- RunUMAP(norm,
-                dims           = 1:nPCs,
-                reduction      = "pca",   #  input embedding name
-                reduction.name = "umap")  # output embedding name
+                         "HarmonyIntegration",
+                         normalization.method = "LogNormalize",
+                         orig.reduction = "pca",
+                         new.reduction  = "harmony",
+                         verbose        = FALSE,
+                         resolution     = NULL,
+                         ndims          = NULL,
+                         conda_env      = NULL)
 
 norm <- RunUMAP(norm,
                 dims           = 1:nPCs,
                 reduction      = "harmony",       #  input embedding name
                 reduction.name = "umap.harmony")  # output embedding name
 
-rm(combined, nPCs); gc()
+# SCMC --------------------------------------------------------------------
 
+
+
+
+
+
+# Save --------------------------------------------------------------------
+save(norm, nPCs, file = "./data/norm_5studies_integrated.rda")
+
+
+
+# Visualize ---------------------------------------------------------------
+#load("./data/norm_5studies_integrated.rda")
+head(norm@meta.data)
+
+
+DimPlot(norm, group.by )
 
 # Add module scores -------------------------------------------------------
 markers <- list(
