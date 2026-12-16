@@ -189,51 +189,31 @@ head(res, 20)
 #   |10              |   42|      19|
 
 norm$celltype <- dplyr::recode(
-  as.character(norm$RNA_snn_res.0.1),
-  "0" = "Keratinocytes",
-  "1" = "Myeloid",
-  "2" = "T/NK",
+  as.character(norm$RNA_snn_res.0.2),
+  "0" = "Endothelial",
+  "1" = "Fibroblasts",
+  "2" = "Keratinocytes",
   "3" = "Keratinocytes",
-  "4" = "Fibroblasts",
-  "5" = "Keratinocytes",
-  "6" = "Melanocytes",
-  "7" = "EC",
-  "8" = "Mast cells",
-  "9" = "SMC"
+  "4" = "T/B Cells",
+  "5" = "Pericytes/SMC",
+  "6" = "DC/LC/Macro",
+  "7" = "Endothelial/Lymphatic",
+  "8" = "Mast/Melanocytes/Schwann cells",
+  "9" = "Plasma",
+  "10" = "Fibro/T/B/Plasma Cells"
 )
 norm@meta.data |> 
-  tabyl(celltype, patient_status)
-
+  tabyl(celltype, patient_status) |> 
+  knitr::kable()
+# celltype                         AD    Healthy
+# DC/LC/Macro                     1481     557
+# Endothelial                     4420    5577
+# Endothelial/Lymphatic            374     574
+# Fibro/T/B/Plasma Cells            42     19
+# Fibroblasts                     4378    4615
+# Keratinocytes                   1344    7872
+# Mast/Melanocytes/Schwann cells   212     383
+# Pericytes/SMC                   1234    2065
+# Plasma                            73     474
+# T/B Cells                       2215    1691
 saveRDS(norm, file = "data/He_2020_seuratobj.rds", compress = T)
-
-#Get number of cells for each cluster grouped by sample and condition
-# Assign each cell to the highest-scoring UCell cell type
-# norm$celltype <- sub("_UCell$", "", cts[max.col(norm@meta.data[, cts], ties.method = "first")])
-# 
-# tab <- norm@meta.data |> 
-#   dplyr::count(celltype, seurat_clusters, sample, condition) |> 
-#   unite(group, seurat_clusters, sample, condition, sep = "_") |> 
-#   pivot_wider(
-#     names_from = group,
-#     values_from = n,
-#     values_fill = 0
-#   ) 
-# 
-# # Convert numeric part to matrix
-# mat <- as.matrix(tab[, -1])
-# rownames(mat) <- tab$celltype
-# # Add row and column totals
-# mat <- addmargins(mat)
-# 
-# # Write to file
-# write.table( mat, file = "results/GSE147424_NumofCellsByCelltypeSampleCondition.tsv", sep = "\t",
-#                 quote = FALSE, row.names = TRUE, col.names = TRUE)
-# cell_counts1 <- norm@meta.data |> 
-#                   dplyr::count(seurat_clusters, sample, condition, celltype, name = "n_cells") |> 
-#                   arrange(seurat_clusters, sample, condition, desc(n_cells))
-# 
-# cell_counts1
-#saveRDS(norm, file = "data/GSE147424_seuratobj.rds", compress = T)
-#gse147424 <- readRDS("data/GSE147424_seuratobj.rds")
-
-

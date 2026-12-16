@@ -61,6 +61,10 @@ table(raw$study_patient)
 # Rindler_AD20 Rindler_AD21 Rindler_AD24 Rindler_AD25 
 # 900          594          601          542 
 
+table(raw$patient_status)
+#AD spontaneously healed 
+#2637 
+
 ## Add in mitochondrial read ----
 grep("^MT-", rownames(raw), value = TRUE)  # mitochondrial genes
 
@@ -68,25 +72,29 @@ raw <- PercentageFeatureSet(raw,
                             pattern  = "^Mt-|^mt-|^MT-",
                             col.name = "percent.mt")
 #save raw study data
-saveRDS(raw, file = "data/Rindler_2021_seuratobj.rds", compress = T)
+#saveRDS(raw, file = "data/Rindler_2021_seuratobj.rds", compress = T)
 
-png("./results/GSE162054_ViolinPlotofFeatures.png", width=480*2, height = 480*2 )
+png("./results/Rindler_2021/GSE162054_ViolinPlotFeatures.png", width=480*2, height = 480*2 )
 VlnPlot(raw,
         features = c("nFeature_RNA", "nCount_RNA", "percent.mt"),
         pt.size  = 0, ncol     = 1) &
   labs(x = NULL)
 dev.off()
-# Standard pipeline -------------------------------------------------------
 
+# Standard pipeline -------------------------------------------------------
 norm <- raw %>%
   NormalizeData(verbose = FALSE) %>%
   FindVariableFeatures(verbose = FALSE) %>%
   ScaleData(verbose = FALSE) %>%
   RunPCA(verbose = FALSE) |> 
   FindNeighbors(verbose = FALSE)
+
 norm@assays$RNA@layers$scale.data <- NULL
 ## Determine the dimensionality of the data
+## Determine the dimensionality of the data
+png("./results/Rindler_2021/GSE162054_Elbowplot.png", width=480*2, height = 480*2 )
 ElbowPlot(norm, ndims = 50, reduction = "pca")
+dev.off()
 
 nPCs <- 30
 
@@ -99,167 +107,100 @@ norm <- RunUMAP(norm,
 rm(raw, nPCs); gc()
 
 # Color the UMAP by sample and status
-png("./results/GSE162054_umapcluster_bysamplecondn.png", width=480*2, height = 480*2 )
-DimPlot(norm, group.by = c("orig.ident", "condition"),
-        reduction = "umap")
-dev.off()
-
-# Color the UMAP by the nFeature_RNA and percent.mt
+png("./results/Rindler_2021//GSE162054_umapFeatures.png", width=480*2, height = 480*2 )
+DimPlot(norm, group.by = c("sample", "patient_status", "sample_type"), reduction = "umap",label = TRUE)
+# Color the UMAP by the nFeature_RNA
 FeaturePlot(norm, c("nFeature_RNA", "percent.mt"), reduction = "umap") &
   theme_bw() &
   NoGrid()
-
-norm <- FindClusters(norm, resolution = 0.05) #c(0.05, 0.1, 0.2, 0.3))
-png("./results/GSE162054_umapcluster.png", width=480*2, height = 480*2 )
-DimPlot(norm, group.by = c("RNA_snn_res.0.05", "condition"), label = TRUE)
 dev.off()
 
+
+norm <- FindClusters(norm, resolution = 0.05) #c(0.05, 0.1, 0.2, 0.3))
+
+png("./results/Rindler_2021/GSE162054_umapcluster.png", width=480*2, height = 480*2 )
+DimPlot(norm, group.by = c("RNA_snn_res.0.05", "patient_status"), label = TRUE)
+dev.off()
+
+#Annotate the clusters----------------
+source("./scripts/CellTypeAnnotation.R")
+norm <- GetCelltypeScore(norm)
+
+cts <- grep("_UCell", colnames(norm@meta.data), v = TRUE)
+cts
+
+png("./results/Rindler_2021/GSE162054_ModScore_UMAP.png", width=480*2, height = 480*2 )
+FeaturePlot(norm, features = cts)
+dev.off()
+
+png("./results/Rindler_2021/GSE162054_ModScore_VlnPlot.png", width=480*2, height = 480*2 )
+VlnPlot(norm, cts, pt.size = 0)
+dev.off()
+
+png("./results/Rindler_2021/GSE162054_ModScore_DotPlot.png", width=480*2, height = 480*2 )
+DotPlot(norm, features = list(
+  Keratinocytes = c("KRT5", "KRT14", "KRT1", "KRT10"),
+  T_cells = c("CD3D", "CD3E", "TRAC"),
+  NK_cells = c("NKG7", "GNLY", "KLRD1"),
+  Langerhans = c("CD207", "CD1A"),
+  DC = c("CD1C", "FCER1A", "HLA-DRA"),
+  Macrophages = c("CD68", "CD163", "C1QA"),
+  Melanocytes = c("PMEL", "MLANA", "TYR", "DCT"),
+  Schwann = c("MPZ", "PLP1"),
+  Mast_cells = c("TPSAB1", "TPSB2", "CPA3"),
+  B_cells = c("MS4A1", "CD79A"),
+  Plasma_cells = c("MZB1", "JCHAIN")
+)) + RotatedAxis()
+dev.off()
+
+# Assign cell type --------------------------------------------------------
 norm@meta.data |> 
-  tabyl(RNA_snn_res.0.05, condition) |> 
+  tabyl(RNA_snn_res.0.05, patient_status) |> 
   knitr::kable()
 
-# |RNA_snn_res.0.05 |   AD|
-# |:----------------|----:|
-# |0                | 1179|. Fibro/Keratinocytes
-# |1                |  632| T/NK Cells
-# |2                |  341| Monocytes
-# |3                |  218| Melanocytes
-# |4                |  155| T/NK Cells
-# |5                |  112| T/NK Cells
-  
+# |RNA_snn_res.0.05 | AD spontaneously healed|
+#   |:----------------|-----------------------:|
+#   |0                |                    1179|
+#   |1                |                     632|
+#   |2                |                     341|
+#   |3                |                     218|
+#   |4                |                     155|
+#   |5                |                     112|
 
-#Annotate the clusters
-markers <- list(
-  
-  Keratinocytes = c(
-    "KRT14", "KRT5", "KRT1", "KRT10",
-    "KRT16", "KRT17", "FLG", "LOR"
-  ),
-  
-  Fibroblasts = c(
-    "COL1A1", "COL1A2", "DCN", "LUM", "PDGFRA"
-  ),
-  
-  Endothelial = c("PECAM1", "VWF", "EMCN", "CDH5", "KDR"),
-  
-  Lymphatic_Endothelial = c(
-    "LYVE1", "PDPN", "FLT4", "CCL21"
-  ),
-  
-  Pericytes = c(
-    "RGS5", "CSPG4", "PDGFRB", "MCAM"
-  ),
-  
-  Smooth_Muscle = c(
-    "ACTA2", "TAGLN", "MYH11"
-  ),
-  
-  Melanocytes = c(
-    "PMEL", "MLANA", "TYR", "DCT", "SOX10"
-  ),
-  
-  Schwann_Cells = c(
-    "S100B", "PLP1", "MPZ", "SOX10"
-  ),
-  
-  T_Cells = c(
-    "CD3D", "CD3E", "TRBC1", "IL7R"
-  ),
-  
-  NK_Cells = c(
-    "NKG7", "GNLY", "PRF1", "KLRD1"
-  ),
-  
-  B_Cells = c(
-    "MS4A1", "CD79A", "CD74"
-  ),
-  
-  Plasma_Cells = c(
-    "MZB1", "JCHAIN", "XBP1"
-  ),
-  
-  Monocytes = c(
-    "LST1", "FCN1", "S100A8", "S100A9"
-  ),
-  
-  Macrophages = c(
-    "CD68", "C1QA", "C1QB", "APOE"
-  ),
-  
-  Dendritic_Cells = c(
-    "FCER1A", "CD1C", "CLEC10A"
-  ),
-  
-  Langerhans_Cells = c(
-    "CD207", "CD1A", "CD74"
-  ),
-  
-  Mast_Cells = c(
-    "KIT", "TPSAB1", "CPA3", "HDC"
-  )
+library(presto)
+res <- FindMarkers(norm, ident.1 = "5", group.by = "RNA_snn_res.0.05",
+                   only.pos = TRUE) |> 
+  filter(p_val_adj < 0.05) |> 
+  arrange(desc(avg_log2FC))
+
+head(res, 20)
+
+norm$celltype <- dplyr::recode(
+  as.character(Idents(norm)),
+  "0" = "Keratinocytes",
+  "1" = "T/NK",
+  "2" = "Myeloid",
+  "3" = "Melanocytes",
+  "4" = "T/NK",
+  "5" = "T/NK"
 )
-
+  
 # markers <- readxl::read_excel("data/Lineage_Manager_summary_keep_duplicates.xlsx") |> 
 #   separate_longer_delim(Markers, delim = ", ") |> 
 #   select(major = Sheet_Name, Markers) |> 
 #   distinct()
 # 
 # markers <- split(markers$Markers, markers$major)
-
-norm <- AddModuleScore_UCell(norm, markers)
-
-cts <- grep("_UCell", colnames(norm@meta.data), v = TRUE)
-cts
-
-png("./results/GSE162054_FeaturePlotOfMarker.png", width=480*2, height = 480*2 )
-FeaturePlot(norm, features = cts)
-dev.off()
-
-
-#Get number of cells for each cluster grouped by sample and condition
-# Assign each cell to the highest-scoring UCell cell type
-norm$celltype <- sub("_UCell$", "", cts[max.col(norm@meta.data[, cts], ties.method = "first")])
-
-tab <- norm@meta.data |> 
-  dplyr::count(celltype, seurat_clusters, orig.ident, condition) |> 
-  unite(group, seurat_clusters, orig.ident, condition, sep = "_") |> 
-  pivot_wider(
-    names_from = group,
-    values_from = n,
-    values_fill = 0
-  ) 
-
-# Convert numeric part to matrix
-mat <- as.matrix(tab[, -1])
-rownames(mat) <- tab$celltype
-# Add row and column totals
-mat <- addmargins(mat)
-
 norm@meta.data |> 
-  tabyl(celltype, condition) |> 
+  tabyl(celltype, patient_status) |> 
   knitr::kable()
-
-# |celltype         |   AD|
-#   |:----------------|----:|
-#   |B_Cells          |   81|
-#   |Dendritic_Cells  |  105|
-#   |Endothelial      |    1|
-#   |Keratinocytes    | 1173|
-#   |Langerhans_Cells |  191|
-#   |Macrophages      |   13|
-#   |Mast_Cells       |    2|
-#   |Melanocytes      |  216|
-#   |Monocytes        |   10|
-#   |NK_Cells         |   99|
-#   |Pericytes        |    3|
-#   |Plasma_Cells     |   31|
-#   |Schwann_Cells    |    1|
-#   |Smooth_Muscle    |    1|
-#   |T_Cells          |  710|
+# |celltype      | AD spontaneously healed|
+#   |:-------------|-----------------------:|
+#   |Keratinocytes |                    1179|
+#   |Melanocytes   |                     218|
+#   |Myeloid       |                     341|
+#   |T/NK          |                     899|
 
 # Write to file
-write.table( mat, file = "results/GSE162054_NumofCellsByCelltypeSampleCondition.tsv", sep = "\t",
-             quote = FALSE, row.names = TRUE, col.names = TRUE)
+saveRDS(norm, file = "data/Rindler_2021_seuratobj.rds", compress = T)
 
-saveRDS(norm, file = "data/GSE162054_seuratobj.rds", compress = T)
-gse162054 <- readRDS("data/GSE162054_seuratobj.rds")

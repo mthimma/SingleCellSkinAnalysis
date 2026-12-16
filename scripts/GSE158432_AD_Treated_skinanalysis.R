@@ -22,6 +22,7 @@ for(fn in fns){
 rm(fn, fns)
 # dirs <- list.files("data/GSE158432/", full.names = TRUE)
 # names(dirs) <- basename(dirs)
+
 # Read in -----------------------------------------------------------------
 dirs <- c(
   GSM4800170 = "data/GSE158432//AD10",
@@ -60,11 +61,18 @@ raw@meta.data <- raw@meta.data |>
   column_to_rownames("barcode")
 
 table(raw$orig.ident)
+# GSM4800170 GSM4800171 GSM4800172 GSM4800173 GSM4800174 GSM4800175 
+# 1054       1499       1570       4562       2976        489 
+# GSM4800176 GSM4800177 GSM4800178 GSM4800179 
+# 1866       2478       1942        943 
 table(raw$study_patient)
 # Bangert_AD10 Bangert_AD11 Bangert_AD12 Bangert_AD13 Bangert_AD14 Bangert_AD15 Bangert_AD16 Bangert_AD17 
 # 1054         1499         1570         4562         2976          489         1866         2478 
 # Bangert_AD18 Bangert_AD19 
 # 1942          943 
+table(raw$patient_status)
+# AD AD with treatment 
+# 4562             14817 
 
 ## Add in mitochondrial read ----
 grep("^MT-", rownames(raw), value = TRUE)  # mitochondrial genes
@@ -72,16 +80,14 @@ grep("^MT-", rownames(raw), value = TRUE)  # mitochondrial genes
 raw <- PercentageFeatureSet(raw,
                             pattern  = "^Mt-|^mt-|^MT-",
                             col.name = "percent.mt")
-#save raw study data
-saveRDS(raw, file = "data/Bangert_2021_seuratobj.rds", compress = T) 
 
-
-png("./results/GSE158432_ViolinPlotofFeatures.png", width=480*2, height = 480*2 )
+png("./results/Bangert_2021/GSE158432_ViolinPlotFeatures.png", width=480*2, height = 480*2 )
 VlnPlot(raw,
         features = c("nFeature_RNA", "nCount_RNA", "percent.mt"),
         pt.size  = 0, ncol     = 1) &
   labs(x = NULL)
 dev.off()
+
 # Standard pipeline -------------------------------------------------------
 
 norm <- raw %>%
@@ -90,9 +96,13 @@ norm <- raw %>%
   ScaleData(verbose = FALSE) %>%
   RunPCA(verbose = FALSE) |> 
   FindNeighbors(verbose = FALSE)
+
 norm@assays$RNA@layers$scale.data <- NULL
+
 ## Determine the dimensionality of the data
+png("./results/Bangert_2021//GSE158432_Elbowplot.png", width=480*2, height = 480*2 )
 ElbowPlot(norm, ndims = 50, reduction = "pca")
+dev.off()
 
 nPCs <- 30
 
@@ -105,107 +115,24 @@ norm <- RunUMAP(norm,
 rm(raw, nPCs); gc()
 
 # Color the UMAP by sample and status
-png("./results/GSE158432_umapcluster_bysamplecondn.png", width=480*2, height = 480*2 )
-DimPlot(norm, group.by = c("orig.ident", "condition"),
-        reduction = "umap", label=TRUE)
-dev.off()
-
-# Color the UMAP by the nFeature_RNA and percent.mt
-FeaturePlot(norm, c("nFeature_RNA", "percent.mt"), reduction = "umap") &
+png("./results/Bangert_2021//GSE158432_umapFeatures.png", width=480*2, height = 480*2 )
+DimPlot(norm, group.by = c("sample", "patient_status", "sample_type"), reduction = "umap",label = TRUE)
+# Color the UMAP by the nFeature_RNA, percent.mt, nCount
+FeaturePlot(norm, c("nFeature_RNA", "percent.mt", "nCount_RNA"), reduction = "umap") &
   theme_bw() &
   NoGrid()
-
-norm <- FindClusters(norm, resolution = 0.1) #c(0.05, 0.1, 0.2, 0.3))
-png("./results/GSE158432_umapcluster.png", width=480*2, height = 480*2 )
-DimPlot(norm, group.by = c("RNA_snn_res.0.1", "condition", "seurat_clusters"), label = TRUE)
 dev.off()
 
-norm@meta.data |> 
-  tabyl(RNA_snn_res.0.1, condition) |> 
-  knitr::kable()
 
-# |RNA_snn_res.0.1 |   AD|
-#   |:---------------|----:|
-#   |0               | 7266| T_cells
-#   |1               | 4318| Keratinocytes
-#   |2               | 2368| Dendritic Cells
-#   |3               | 2200| Keratinocytes, Fibroblasts
-#   |4               | 1830| Fibroblasts
-#   |5               |  735| T_cells
-#   |6               |  366|
-#   |7               |  150|
-#   |8               |  146| Dendritic Cells
+norm <- FindClusters(norm, resolution = 0.1) #c(0.05, 0.1, 0.2, 0.3))
 
-#Annotate the clusters
-markers <- list(
-  
-  Keratinocytes = c(
-    "KRT14", "KRT5", "KRT1", "KRT10",
-    "KRT16", "KRT17", "FLG", "LOR"
-  ),
-  
-  Fibroblasts = c(
-    "COL1A1", "COL1A2", "DCN", "LUM", "PDGFRA"
-  ),
-  
-  Endothelial = c("PECAM1", "VWF", "EMCN", "CDH5", "KDR"),
-  
-  Lymphatic_Endothelial = c(
-    "LYVE1", "PDPN", "FLT4", "CCL21"
-  ),
-  
-  Pericytes = c(
-    "RGS5", "CSPG4", "PDGFRB", "MCAM"
-  ),
-  
-  Smooth_Muscle = c(
-    "ACTA2", "TAGLN", "MYH11"
-  ),
-  
-  Melanocytes = c(
-    "PMEL", "MLANA", "TYR", "DCT", "SOX10"
-  ),
-  
-  Schwann_Cells = c(
-    "S100B", "PLP1", "MPZ", "SOX10"
-  ),
-  
-  T_Cells = c(
-    "CD3D", "CD3E", "TRBC1", "IL7R"
-  ),
-  
-  NK_Cells = c(
-    "NKG7", "GNLY", "PRF1", "KLRD1"
-  ),
-  
-  B_Cells = c(
-    "MS4A1", "CD79A", "CD74"
-  ),
-  
-  Plasma_Cells = c(
-    "MZB1", "JCHAIN", "XBP1"
-  ),
-  
-  Monocytes = c(
-    "LST1", "FCN1", "S100A8", "S100A9"
-  ),
-  
-  Macrophages = c(
-    "CD68", "C1QA", "C1QB", "APOE"
-  ),
-  
-  Dendritic_Cells = c(
-    "FCER1A", "CD1C", "CLEC10A"
-  ),
-  
-  Langerhans_Cells = c(
-    "CD207", "CD1A", "CD74"
-  ),
-  
-  Mast_Cells = c(
-    "KIT", "TPSAB1", "CPA3", "HDC"
-  )
-)
+png("./results/Bangert_2021/GSE158432_umapcluster.png", width=480*2, height = 480*2 )
+DimPlot(norm, group.by = c("seurat_clusters", "patient_status", "sample_type"), label = TRUE)
+dev.off()
+
+#Annotate the clusters----------------
+source("./scripts/CellTypeAnnotation.R")
+norm <- GetCelltypeScore(norm)
 
 # markers <- readxl::read_excel("data/Lineage_Manager_summary_keep_duplicates.xlsx") |> 
 #   separate_longer_delim(Markers, delim = ", ") |> 
@@ -214,60 +141,95 @@ markers <- list(
 # 
 # markers <- split(markers$Markers, markers$major)
 
-norm <- AddModuleScore_UCell(norm, markers)
-
 cts <- grep("_UCell", colnames(norm@meta.data), v = TRUE)
 cts
 
-png("./results/GSE158432_FeaturePlotOfMarker.png", width=480*2, height = 480*2 )
+png("./results/Bangert_2021/GSE158432_FeaturePlotMarker.png", width=480*2, height = 480*2 )
 FeaturePlot(norm, features = cts)
+dev.off()
+
+png("./results/Bangert_2021/GSE158432_ModScore_VlnPlot.png", width=480*2, height = 480*2 )
+VlnPlot(norm, cts, pt.size = 0)
+dev.off()
+
+png("./results/Bangert_2021/GSE158432_ModScore_DotPlot.png", width=480*2, height = 480*2 )
+DotPlot(norm, features = list(
+  Keratinocytes = c("KRT5", "KRT14", "KRT1", "KRT10"),
+  T_cells = c("CD3D", "CD3E", "TRAC"),
+  NK_cells = c("NKG7", "GNLY", "KLRD1"),
+  Langerhans = c("CD207", "CD1A"),
+  DC = c("CD1C", "FCER1A", "HLA-DRA"),
+  Macrophages = c("CD68", "CD163", "C1QA"),
+  Melanocytes = c("PMEL", "MLANA", "TYR", "DCT"),
+  Schwann = c("MPZ", "PLP1"),
+  Mast_cells = c("TPSAB1", "TPSB2", "CPA3"),
+  B_cells = c("MS4A1", "CD79A"),
+  Plasma_cells = c("MZB1", "JCHAIN")
+)) + RotatedAxis()
 dev.off()
 
 #Get number of cells for each cluster grouped by sample and condition
 # Assign each cell to the highest-scoring UCell cell type
-norm$celltype <- sub("_UCell$", "", cts[max.col(norm@meta.data[, cts], ties.method = "first")])
-
-tab <- norm@meta.data |> 
-  dplyr::count(celltype, seurat_clusters, orig.ident, condition) |> 
-  unite(group, seurat_clusters, orig.ident, condition, sep = "_") |> 
-  pivot_wider(
-    names_from = group,
-    values_from = n,
-    values_fill = 0
-  ) 
-
-# Convert numeric part to matrix
-mat <- as.matrix(tab[, -1])
-rownames(mat) <- tab$celltype
-# Add row and column totals
-mat <- addmargins(mat)
-
-
-norm@meta.data |> 
-  tabyl(celltype, condition) |> 
+#norm$celltype <- sub("_UCell$", "", cts[max.col(norm@meta.data[, cts], ties.method = "first")])
+library(presto)
+res <- FindMarkers(norm, ident.1 = "0", group.by = "seurat_clusters",
+                   #group.by = "RNA_snn_res.0.1",
+                   only.pos = TRUE) |> 
+  filter(p_val_adj < 0.05) |> 
+  arrange(desc(avg_log2FC)) |> 
   knitr::kable()
 
-# |celltype         |   AD|
-#   |:----------------|----:|
-#   |B_Cells          |  298|
-#   |Dendritic_Cells  | 1442|
-#   |Keratinocytes    | 6600|
-#   |Langerhans_Cells |  732|
-#   |Macrophages      |   94|
-#   |Mast_Cells       |   30|
-#   |Melanocytes      | 1784|
-#   |Monocytes        |  208|
-#   |NK_Cells         |  616|
-#   |Pericytes        |   26|
-#   |Plasma_Cells     |  138|
-#   |Schwann_Cells    |   23|
-#   |Smooth_Muscle    |   16|
-#   |T_Cells          | 7372|
+head(res, 20)
+#Top 20 markers of Cluster 0
+# |           | p_val| avg_log2FC| pct.1| pct.2| p_val_adj|
+#   |:----------|-----:|----------:|-----:|-----:|---------:|
+#   |TRAV16     |     0|   7.590836| 0.010| 0.000|         0|
+#   |TRAV12-3   |     0|   6.946339| 0.013| 0.000|         0|
+#   |TRAV17     |     0|   6.232942| 0.025| 0.001|         0|
+#   |TTC39C-AS1 |     0|   5.958851| 0.026| 0.001|         0|
+#   |TRAV8-2    |     0|   5.820113| 0.010| 0.000|         0|
+#   |PTGDR2     |     0|   5.746710| 0.126| 0.004|         0|
+#   |GZMK       |     0|   5.721776| 0.043| 0.002|         0|
+#   |LINC02195  |     0|   5.563263| 0.276| 0.009|         0|
+  
+norm$celltype <- dplyr::recode(
+  as.character(Idents(norm)),
+  "0" = "T/NK",
+  "1" = "Keratinocytes",
+  "2" = "Myeloid",
+  "3" = "Keratinocytes",
+  "4" = "Melanocytes",
+  "5" = "Unknown",
+  "6" = "T/NK",
+  "7" = "T/NK",
+  "8" = "Myeloid"
+)
+
+norm@meta.data |> 
+  tabyl(celltype, sample_type) |> 
+  knitr::kable()
+# |celltype      | Lesional| treated skin 16w| treated skin 1yr|
+#   |:-------------|--------:|----------------:|----------------:|
+#   |Keratinocytes |      862|             3541|             2115|
+#   |Melanocytes   |      199|             1243|              388|
+#   |Myeloid       |     1290|              763|              461|
+#   |T/NK          |     2081|             2712|             2989|
+#   |Unknown       |      130|              284|              321|
+norm@meta.data |> 
+  tabyl(celltype, patient_status) |> 
+  knitr::kable()
+# |celltype      |   AD| AD with treatment|
+#   |:-------------|----:|-----------------:|
+#   |Keratinocytes |  862|              5656|
+#   |Melanocytes   |  199|              1631|
+#   |Myeloid       | 1290|              1224|
+#   |T/NK          | 2081|              5701|
+#   |Unknown       |  130|               605|
 # 
 # Write to file
-write.table( mat, file = "results/GSE158432_NumofCellsByCelltypeSampleCondition.tsv", sep = "\t",
-             quote = FALSE, row.names = TRUE, col.names = TRUE)
+# write.table( mat, file = "results/GSE158432_NumofCellsByCelltypeSampleCondition.tsv", sep = "\t",
+#              quote = FALSE, row.names = TRUE, col.names = TRUE)
 
-saveRDS(norm, file = "data/GSE158432_seuratobj.rds", compress = T)
+saveRDS(norm, file = "data/Bangert_2021_seuratobj.rds", compress = T)
 
 

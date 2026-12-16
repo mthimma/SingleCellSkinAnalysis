@@ -1,7 +1,6 @@
 # Setup -------------------------------------------------------------------
 
-pacman::p_load(tidyverse, janitor, scDblFinder, patchwork,
-               Seurat, UCell, scDblFinder)
+pacman::p_load(tidyverse, janitor,  patchwork, Seurat, UCell)
 setwd("/Users/manjulat/Projects/Araichi/SkinDataAnalysis")
 rm(list=ls())
 
@@ -62,6 +61,12 @@ raw@meta.data <- raw@meta.data |>
 table(raw$study_patient)
 # Alkon_AD2  Alkon_AD3  Alkon_AD4  Alkon_AD5 Alkon_NHS1 Alkon_NHS2 Alkon_NHS3 
 # 3802       4084       3719       2254       3663       2859       4653 
+table(raw$sample_type)
+# Healthy Lesional 
+# 11175    13859
+table(raw$patient_status)
+# AD Healthy 
+# 13859   11175
 
 ## Add in mitochondrial read ----
 grep("^MT-", rownames(raw), value = TRUE)  # mitochondrial genes
@@ -69,27 +74,28 @@ grep("^MT-", rownames(raw), value = TRUE)  # mitochondrial genes
 raw <- PercentageFeatureSet(raw,
                             pattern  = "^Mt-|^mt-|^MT-",
                             col.name = "percent.mt")
-#save raw study data
-saveRDS(raw, file = "data/Alkon_2022_seuratobj.rds", compress = T) 
 
-
-png("./results/GSE180885_ViolinPlotofFeatures.png", width=480*2, height = 480*2 )
+png("./results/Alkon_2022/GSE180885_ViolinPlotFeatures.png", width=480*2, height = 480*2 )
 VlnPlot(raw,
         features = c("nFeature_RNA", "nCount_RNA", "percent.mt"),
         pt.size  = 0, ncol     = 1) &
   labs(x = NULL)
 dev.off()
-# Standard pipeline -------------------------------------------------------
 
+# Standard pipeline -------------------------------------------------------
 norm <- raw %>%
   NormalizeData(verbose = FALSE) %>%
   FindVariableFeatures(verbose = FALSE) %>%
   ScaleData(verbose = FALSE) %>%
   RunPCA(verbose = FALSE) |> 
   FindNeighbors(verbose = FALSE)
+
 norm@assays$RNA@layers$scale.data <- NULL
+
 ## Determine the dimensionality of the data
+png("./results/Alkon_2022/GSE180885_Elbowplot.png", width=480*2, height = 480*2 )
 ElbowPlot(norm, ndims = 50, reduction = "pca")
+dev.off()
 
 nPCs <- 30
 
@@ -102,107 +108,25 @@ norm <- RunUMAP(norm,
 rm(raw, nPCs); gc()
 
 # Color the UMAP by sample and status
-png("./results/GSE180885_umapcluster_bysamplecondn.png", width=480*2, height = 480*2 )
-DimPlot(norm, group.by = c("orig.ident", "condition"),
-        reduction = "umap")
-dev.off()
-
-# Color the UMAP by the nFeature_RNA and percent.mt
-FeaturePlot(norm, c("nFeature_RNA", "percent.mt"), reduction = "umap") &
+png("./results/Alkon_2022/GSE180885_umapFeatures.png", width=480*2, height = 480*2 )
+DimPlot(norm, group.by = c("orig.ident", "study_patient", "patient_status", "sample_type"), reduction = "umap",label = TRUE)
+# Color the UMAP by the nFeature_RNA, percent.mt, nCount
+FeaturePlot(norm, c("nFeature_RNA", "percent.mt", "nCount_RNA"), reduction = "umap") &
   theme_bw() &
   NoGrid()
-
-norm <- FindClusters(norm, resolution = 0.05) # c(0.05, 0.1, 0.2, 0.3))
-png("./results/GSE180885_umapcluster.png", width=480*2, height = 480*2 )
-DimPlot(norm, group.by= c("RNA_snn_res.0.05", "condition"), label = TRUE)
 dev.off()
 
-norm@meta.data |> 
-  tabyl(RNA_snn_res.0.05, condition) |> 
-  knitr::kable()
 
-#   |RNA_snn_res.0.05 |   AD | Healthy|
-#   |:----------------|-----:|-------:|
-#   |0                | 10445|      95| KC
-#   |1                |  1189|    5817|T/NK
-#   |2                |   646|    3020|T/NK
-#   |3                |     3|    1905|KC
-#   |4                |   784|       3|Fibrobloast
-#   |5                |   103|     326|
-#   |6                |   334|       3|
-#   |7                |   284|       1|Fibrobloast
-#   |8                |    71|       5|
+norm <- FindClusters(norm, resolution = 0.05) # c(0.05, 0.1, 0.2, 0.3))
 
-#Annotate the clusters
-markers <- list(
-  
-  Keratinocytes = c(
-    "KRT14", "KRT5", "KRT1", "KRT10",
-    "KRT16", "KRT17", "FLG", "LOR"
-  ),
-  
-  Fibroblasts = c(
-    "COL1A1", "COL1A2", "DCN", "LUM", "PDGFRA"
-  ),
-  
-  Endothelial = c("PECAM1", "VWF", "EMCN", "CDH5", "KDR"),
-  
-  Lymphatic_Endothelial = c(
-    "LYVE1", "PDPN", "FLT4", "CCL21"
-  ),
-  
-  Pericytes = c(
-    "RGS5", "CSPG4", "PDGFRB", "MCAM"
-  ),
-  
-  Smooth_Muscle = c(
-    "ACTA2", "TAGLN", "MYH11"
-  ),
-  
-  Melanocytes = c(
-    "PMEL", "MLANA", "TYR", "DCT", "SOX10"
-  ),
-  
-  Schwann_Cells = c(
-    "S100B", "PLP1", "MPZ", "SOX10"
-  ),
-  
-  T_Cells = c(
-    "CD3D", "CD3E", "TRBC1", "IL7R"
-  ),
-  
-  NK_Cells = c(
-    "NKG7", "GNLY", "PRF1", "KLRD1"
-  ),
-  
-  B_Cells = c(
-    "MS4A1", "CD79A", "CD74"
-  ),
-  
-  Plasma_Cells = c(
-    "MZB1", "JCHAIN", "XBP1"
-  ),
-  
-  Monocytes = c(
-    "LST1", "FCN1", "S100A8", "S100A9"
-  ),
-  
-  Macrophages = c(
-    "CD68", "C1QA", "C1QB", "APOE"
-  ),
-  
-  Dendritic_Cells = c(
-    "FCER1A", "CD1C", "CLEC10A"
-  ),
-  
-  Langerhans_Cells = c(
-    "CD207", "CD1A", "CD74"
-  ),
-  
-  Mast_Cells = c(
-    "KIT", "TPSAB1", "CPA3", "HDC"
-  )
-)
+png("./results/Alkon_2022/GSE180885_umapcluster.png", width=480*2, height = 480*2 )
+DimPlot(norm, group.by= c("seurat_clusters", "patient_status", "sample_type"),, label = TRUE)
+dev.off()
+
+
+#Annotate the clusters----------------
+source("./scripts/CellTypeAnnotation.R")
+norm <- GetCelltypeScore(norm)
 
 # markers <- readxl::read_excel("data/Lineage_Manager_summary_keep_duplicates.xlsx") |> 
 #   separate_longer_delim(Markers, delim = ", ") |> 
@@ -211,61 +135,81 @@ markers <- list(
 # 
 # markers <- split(markers$Markers, markers$major)
 
-norm <- AddModuleScore_UCell(norm, markers)
-
 cts <- grep("_UCell", colnames(norm@meta.data), v = TRUE)
 cts
 
-png("./results/GSE180885_FeaturePlotOfMarker.png", width=480*2, height = 480*2 )
+png("./results/Alkon_2022/GSE180885_FeaturePlotMarker.png", width=480*2, height = 480*2 )
 FeaturePlot(norm, features = cts)
 dev.off()
 
-#Get number of cells for each cluster grouped by sample and condition
-# Assign each cell to the highest-scoring UCell cell type
-norm$celltype <- sub("_UCell$", "", cts[max.col(norm@meta.data[, cts], ties.method = "first")])
+png("./results/Alkon_2022/GSE180885_ModScore_VlnPlot.png", width=480*2, height = 480*2 )
+VlnPlot(norm, cts, pt.size = 0)
+dev.off()
 
-tab <- norm@meta.data |> 
-  dplyr::count(celltype, seurat_clusters, orig.ident, condition) |> 
-  unite(group, seurat_clusters, orig.ident, condition, sep = "_") |> 
-  pivot_wider(
-    names_from = group,
-    values_from = n,
-    values_fill = 0
-  ) 
+png("./results/Alkon_2022/GSE180885_ModScore_DotPlot.png", width=480*2, height = 480*2 )
+DotPlot(norm, features = list(
+  Keratinocytes = c("KRT5", "KRT14", "KRT1", "KRT10"),
+  T_cells = c("CD3D", "CD3E", "TRAC"),
+  NK_cells = c("NKG7", "GNLY", "KLRD1"),
+  Langerhans = c("CD207", "CD1A"),
+  DC = c("CD1C", "FCER1A", "HLA-DRA"),
+  Macrophages = c("CD68", "CD163", "C1QA"),
+  Melanocytes = c("PMEL", "MLANA", "TYR", "DCT"),
+  Schwann = c("MPZ", "PLP1"),
+  Mast_cells = c("TPSAB1", "TPSB2", "CPA3"),
+  B_cells = c("MS4A1", "CD79A"),
+  Plasma_cells = c("MZB1", "JCHAIN")
+)) + RotatedAxis()
+dev.off()
 
-# Convert numeric part to matrix
-mat <- as.matrix(tab[, -1])
-rownames(mat) <- tab$celltype
-# Add row and column totals
-mat <- addmargins(mat)
+library(presto)
+res <- FindMarkers(norm, ident.1 = "0", group.by = "seurat_clusters",
+                   #group.by = "RNA_snn_res.0.1",
+                   only.pos = TRUE) |> 
+  filter(p_val_adj < 0.05) |> 
+  arrange(desc(avg_log2FC)) |> 
+  knitr::kable()
+
+head(res, 20)
+
+norm$celltype <- dplyr::recode(
+  as.character(Idents(norm)),
+  "0" = "Keratinocytes",
+  "1" = "T/NK",
+  "2" = "T/NK",
+  "3" = "Keratinocytes",
+  "4" = "Fibroblasts",
+  "5" = "Unknown",
+  "6" = "Endothelial",
+  "7" = "SMC",
+  "8" = "Melanocytes"
+)
 
 
 norm@meta.data |> 
-  tabyl(celltype, condition) |> 
+  tabyl(celltype, sample_type) |> 
   knitr::kable()
+# |celltype      | Healthy| Lesional|
+#   |:-------------|-------:|--------:|
+#   |Endothelial   |       3|      334|
+#   |Fibroblasts   |       3|      784|
+#   |Keratinocytes |    2000|    10448|
+#   |Melanocytes   |       5|       71|
+#   |SMC           |       1|      284|
+#   |T/NK          |    8837|     1835|
+#   |Unknown       |     326|      103|
 
-# |celltype              |    AD| Healthy|
-#   |:---------------------|-----:|-------:|
-#   |B_Cells               |   224|    1367|
-#   |Dendritic_Cells       |   105|      10|
-#   |Endothelial           |   213|       6|
-#   |Fibroblasts           |   792|       4|
-#   |Keratinocytes         | 10735|    2468|
-#   |Langerhans_Cells      |   192|      13|
-#   |Lymphatic_Endothelial |    18|       0|
-#   |Macrophages           |    17|       6|
-#   |Mast_Cells            |     2|      14|
-#   |Melanocytes           |   290|       4|
-#   |Monocytes             |  1424|      56|
-#   |NK_Cells              |   849|    3225|
-#   |Pericytes             |    48|      13|
-#   |Plasma_Cells          |   109|    1439|
-#   |Schwann_Cells         |     3|       3|
-#   |Smooth_Muscle         |   210|      13|
-#   |T_Cells               |  1265|    2534|
-#   
-# Write to file
-write.table( mat, file = "results/GSE180885_NumofCellsByCelltypeSampleCondition.tsv", sep = "\t",
-             quote = FALSE, row.names = TRUE, col.names = TRUE)
+norm@meta.data |> 
+  tabyl(celltype, patient_status) |> 
+  knitr::kable()
+# celltype      |    AD| Healthy|
+#   |:-------------|-----:|-------:|
+#   |Endothelial   |   334|       3|
+#   |Fibroblasts   |   784|       3|
+#   |Keratinocytes | 10448|    2000|
+#   |Melanocytes   |    71|       5|
+#   |SMC           |   284|       1|
+#   |T/NK          |  1835|    8837|
+#   |Unknown       |   103|     326|
 
-saveRDS(norm, file = "data/GSE180885_seuratobj.rds", compress = T)
+saveRDS(norm, file = "data/Alkon_2022_seuratobj.rds", compress = T) 
